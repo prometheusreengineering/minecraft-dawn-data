@@ -1,6 +1,6 @@
 {
   "name": "dawn-data-record",
-  "description": "Plain Dawn (Dawn Loader standalone, no Prometheus patch) signed in with the test account, with replay-agent sending api.dawn.gg to dawn-replay record on 127.0.0.1:443. Dawn signs in to its backend with the Minecraft session itself; the recorder passes everything through and records it. Nothing in the game reports to Verity, so the run passes after smokeSec. Use scripts/record.sh, which fills in @REPLAY_CA@ (the recorder's CA, an absolute path).",
+  "description": "Plain Dawn (Dawn Loader standalone, no Prometheus patch) signed in with the test account, with replay-agent sending api.dawn.gg to dawn-replay record on 127.0.0.1:443. Dawn signs in to its backend with the Minecraft session itself; the recorder passes everything through and records it. Nothing in the game reports to Verity, so the run passes after smokeSec. Run it through scripts/record.sh (or scripts/start-recorder.sh), which writes the recorder's CA, an absolute path, in the jvm args' placeholder.",
   "targets": [
     { "minecraft": "1.21.11", "loader": "fabric" }
   ],

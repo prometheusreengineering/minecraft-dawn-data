@@ -55,8 +55,14 @@ final class TlsServer implements AutoCloseable {
     /** The recorder: everything passed through to {@code upstream} and recorded. */
     static TlsServer record(InetSocketAddress bind, SslContext ssl, Upstream upstream, RecordingWriter recording)
             throws InterruptedException {
+        return record(bind, ssl, upstream, recording, null);
+    }
+
+    /** The recorder, with {@code exercise} (if not null) changing the loadout once Dawn has it. */
+    static TlsServer record(InetSocketAddress bind, SslContext ssl, Upstream upstream, RecordingWriter recording,
+            Exercise exercise) throws InterruptedException {
         AtomicInteger connections = new AtomicInteger();
-        return start(bind, ssl, () -> new RecordHandler(upstream, recording, connections));
+        return start(bind, ssl, () -> new RecordHandler(upstream, recording, exercise, connections));
     }
 
     /** The replay: everything answered by {@code backend}. */

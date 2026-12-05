@@ -1,5 +1,8 @@
 package ing.prometheusreengineer.minecraft.dawn.replay;
 
+import com.google.gson.JsonElement;
+import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 import com.sun.net.httpserver.HttpServer;
 import java.io.IOException;
 import java.io.OutputStream;
@@ -16,16 +19,32 @@ import org.java_websocket.handshake.ClientHandshake;
 import org.java_websocket.handshake.ServerHandshakeBuilder;
 import org.java_websocket.server.WebSocketServer;
 
-/** Stands in for api.dawn.gg, over plain HTTP: REST on one port, the websocket on another. */
+/**
+ * Stands in for api.dawn.gg, over plain HTTP: REST on one port, the websocket on another. It has a catalog of a hat and
+ * an emote, the account owns both, and its loadout is kept: a PUT changes it, answers with the loadout sent, and pushes
+ * {@code cosmetics.loadout.changed} to every websocket.
+ */
 final class TestBackend implements AutoCloseable {
     static final String HAS_JOINED_ANSWER = "{\"access_token\":\"eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1c2VyIn0.c2ln\","
             + "\"refresh_token\":\"refresh-secret\",\"expires_in\":900}";
 
+    static final String CATALOG = "{\"items\":[{\"id\":{\"value\":\"bunnyEars\"},\"type\":\"COSMETIC_TYPE_HAT\"},"
+            + "{\"id\":{\"value\":\"wave\"},\"type\":\"COSMETIC_TYPE_EMOTE\"}]}";
+    static final String OWNED = "{\"ownerships\":[{\"cosmeticId\":{\"value\":\"bunnyEars\"}},"
+            + "{\"cosmeticId\":{\"value\":\"wave\"}}]}";
+
     final List<String> authorizations = new CopyOnWriteArrayList<>();
+    /** The bodies of the loadout PUTs, in order. */
+    final List<String> loadouts = new CopyOnWriteArrayList<>();
+    private volatile String slots = "{}";
     private final HttpServer rest;
     private final Socket socket;
 
     TestBackend() throws IOException, InterruptedException {
+        socket = new Socket();
+        socket.setReuseAddr(true);
+        socket.start();
+        socket.started.await();
         rest = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         rest.createContext("/", exchange -> {
             authorizations.add(String.valueOf(exchange.getRequestHeaders().getFirst("Authorization")));
@@ -37,8 +56,19 @@ final class TestBackend implements AutoCloseable {
                 answer = "{\"user\":{\"id\":\"9d4a4c5e-0000-0000-0000-000000000001\",\"username\":\"Tester\"}}";
             } else if (path.startsWith("/v2/minecraft/has-joined/")) {
                 answer = HAS_JOINED_ANSWER;
-            } else if (path.equals("/v2/cosmetics/equipped")) {
+            } else if (path.equals("/v2/cosmetics/catalog")) {
+                answer = CATALOG;
+            } else if (path.equals("/v2/cosmetics/owned")) {
+                answer = OWNED;
+            } else if (path.equals("/v2/cosmetics/equipped") && exchange.getRequestMethod().equals("PUT")) {
                 answer = new String(request, StandardCharsets.UTF_8);
+                loadouts.add(answer);
+                JsonElement sent = JsonParser.parseString(answer).getAsJsonObject().get("slots");
+                slots = sent == null ? "{}" : sent.toString();
+                socket.broadcast("{\"type\":\"event\",\"channel\":\"cosmetics.loadout\","
+                        + "\"event_type\":\"cosmetics.loadout.changed\",\"payload\":{\"kind\":\"changed\"}}");
+            } else if (path.equals("/v2/cosmetics/equipped")) {
+                answer = "{\"equipped\":{\"slots\":" + slots + "}}";
             } else {
                 status = 404;
                 answer = "{\"error\":\"not found\"}";
@@ -51,10 +81,6 @@ final class TestBackend implements AutoCloseable {
             }
         });
         rest.start();
-        socket = new Socket();
-        socket.setReuseAddr(true);
-        socket.start();
-        socket.started.await();
     }
 
     URI restBase() {
@@ -97,7 +123,13 @@ final class TestBackend implements AutoCloseable {
 
         @Override
         public void onMessage(WebSocket conn, String message) {
-            conn.send("{\"type\":\"echo\",\"of\":" + message + "}");
+            JsonObject parsed = JsonParser.parseString(message).getAsJsonObject();
+            if (parsed.has("type") && parsed.get("type").getAsString().equals("subscribe")) {
+                String channel = parsed.get("channel").getAsString();
+                conn.send("{\"type\":\"subscribed\",\"channel\":\"" + channel + "\",\"id\":\"" + channel + "\"}");
+            } else {
+                conn.send("{\"type\":\"echo\",\"of\":" + message + "}");
+            }
         }
 
         @Override

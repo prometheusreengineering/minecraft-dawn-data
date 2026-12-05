@@ -7,6 +7,7 @@ import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.List;
 import java.util.function.Predicate;
 
@@ -15,16 +16,24 @@ final class Recorder implements AutoCloseable {
     final TestBackend backend;
     final Pki pki;
     final Path file;
+    final Exercise exercise;
     private final RecordingWriter writer;
     private final TlsServer server;
 
     Recorder(Path dir) throws Exception {
+        this(dir, false);
+    }
+
+    /** With {@code exercise}, the recorder changes the loadout as soon as Dawn has it. */
+    Recorder(Path dir, boolean exercise) throws Exception {
         backend = new TestBackend();
         pki = Pki.generate(List.of(DawnLikeClient.HOST));
         file = dir.resolve("recording.jsonl");
         writer = new RecordingWriter(file, backend.restBase().toString());
-        server = TlsServer.record(new InetSocketAddress("127.0.0.1", 0), pki.serverContext(),
-                Upstream.of(backend.restBase(), backend.wsBase()), writer);
+        Upstream upstream = Upstream.of(backend.restBase(), backend.wsBase());
+        this.exercise = exercise ? new Exercise(upstream, writer, Duration.ZERO, Duration.ofMillis(100)) : null;
+        server = TlsServer.record(new InetSocketAddress("127.0.0.1", 0), pki.serverContext(), upstream, writer,
+                this.exercise);
     }
 
     int port() {
@@ -62,6 +71,9 @@ final class Recorder implements AutoCloseable {
     @Override
     public void close() throws Exception {
         server.close();
+        if (exercise != null) {
+            exercise.close();
+        }
         writer.close();
         backend.close();
     }

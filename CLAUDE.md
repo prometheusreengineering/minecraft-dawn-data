@@ -3,8 +3,8 @@
 Recorder, publishing filter and replay for the Prometheus Dawn patch (`prometheusreengineering/minecraft-dawn`). Read `README.md`
 first; minecraft-essential-data is the model this follows.
 
-- **The account never meets unmerged code.** When the record job comes, it runs on main only, in an environment that
-  only deploys main, with no `pull_request` trigger. `build.yml` is the only thing that runs a pull request's code: no
+- **The account never meets unmerged code.** `record.yml` runs on main only, in the `verity-account` environment
+  (deployment branches: main), with no `pull_request` trigger. The token reaches only its Verity step. `build.yml` is the only thing that runs a pull request's code: no
   secrets, no game.
 - **Recordings are raw until filtered.** `dawn-replay` never records headers, and it redacts login calls, token fields
   and JWTs (`Redaction`), but a raw recording still holds the account's session. Never commit one (`.gitignore` has

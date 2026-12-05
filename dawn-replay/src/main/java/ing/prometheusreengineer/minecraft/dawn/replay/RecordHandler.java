@@ -58,6 +58,7 @@ final class RecordHandler extends SimpleChannelInboundHandler<Object> {
 
     private final Upstream upstream;
     private final RecordingWriter recording;
+    private final Exercise exercise;
     private final AtomicInteger connections;
 
     // The websocket, once the client upgraded; all used on the channel's event loop, except where noted.
@@ -67,9 +68,10 @@ final class RecordHandler extends SimpleChannelInboundHandler<Object> {
     private WebSocketServerHandshaker handshaker;
     private volatile boolean closed;
 
-    RecordHandler(Upstream upstream, RecordingWriter recording, AtomicInteger connections) {
+    RecordHandler(Upstream upstream, RecordingWriter recording, Exercise exercise, AtomicInteger connections) {
         this.upstream = upstream;
         this.recording = recording;
+        this.exercise = exercise;
         this.connections = connections;
     }
 
@@ -99,6 +101,9 @@ final class RecordHandler extends SimpleChannelInboundHandler<Object> {
         byte[] body = ByteBufUtil.getBytes(request.content());
         String requestEncoding = request.headers().get(HttpHeaderNames.CONTENT_ENCODING);
         boolean keepAlive = HttpUtil.isKeepAlive(request);
+        if (exercise != null) {
+            exercise.onRequest(method, path, request.headers());
+        }
 
         HttpRequest.Builder builder = HttpRequest.newBuilder(upstream.restUri(path))
                 .timeout(Upstream.TIMEOUT)
@@ -141,6 +146,9 @@ final class RecordHandler extends SimpleChannelInboundHandler<Object> {
                     }
                     recording.write(line);
                     log.info("{} {} -> {}", method, Redaction.path(path), response.statusCode());
+                    if (exercise != null) {
+                        exercise.onResponse(method, path, response.statusCode(), line.get("body"));
+                    }
 
                     FullHttpResponse reply = new DefaultFullHttpResponse(
                             HttpVersion.HTTP_1_1,
@@ -347,6 +355,9 @@ final class RecordHandler extends SimpleChannelInboundHandler<Object> {
                 text.setLength(0);
                 recordMessage("server", message.getBytes(StandardCharsets.UTF_8));
                 channel.writeAndFlush(new TextWebSocketFrame(message));
+                if (exercise != null) {
+                    exercise.onServerMessage(Bodies.json(message));
+                }
             }
             ws.request(1);
             return null;

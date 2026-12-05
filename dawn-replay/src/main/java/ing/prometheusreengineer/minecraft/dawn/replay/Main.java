@@ -7,6 +7,7 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
@@ -28,9 +29,12 @@ import org.slf4j.LoggerFactory;
  *   --port PORT        the port (443, the only one Dawn's websocket connects to)
  *   --hosts LIST       the names the certificate is for (api.dawn.gg); the agent's prometheus.replay.hosts
  *   --upstream URL     the real backend (https://api.dawn.gg)
+ *   --exercise SECONDS change the loadout once, this long after Dawn has it, and put it back ({@link Exercise}), for
+ *                      recordings nobody uses the wardrobe in (optional)
  * </pre>
  *
- * <p>{@code sanitize}: cuts a recording down to what can be published ({@link Sanitizer}).
+ * <p>{@code sanitize}: cuts a recording down to what can be published ({@link Sanitizer}), and refuses one that can't
+ * be replayed ({@link Replayable}); nothing is written then.
  *
  * <pre>
  *   --in FILE          the raw recording (recording.jsonl)
@@ -53,7 +57,7 @@ public final class Main {
 
     private static final String USAGE = String.join("\n",
             "usage: dawn-replay record [--out FILE] [--ca FILE] [--bind ADDRESS] [--port PORT] [--hosts LIST]"
-                    + " [--upstream URL]",
+                    + " [--upstream URL] [--exercise SECONDS]",
             "       dawn-replay sanitize [--in FILE] [--out FILE]",
             "       dawn-replay serve [--recording FILE] [--ca FILE] [--bind ADDRESS] [--port PORT] [--hosts LIST]"
                     + " [--token FILE] [--unanswered FILE]");
@@ -77,6 +81,11 @@ public final class Main {
         Path out = Path.of(options.getOrDefault("out", "published.jsonl"));
         Recording raw = Recording.read(in);
         Recording published = Sanitizer.sanitize(raw);
+        List<String> missing = Replayable.missing(published);
+        if (!missing.isEmpty()) {
+            log.error("{} can't be replayed; it has no {}", in, String.join(", no ", missing));
+            System.exit(1);
+        }
         published.write(out);
         log.info("Kept {} of {} lines of {} in {}", published.lines().size(), raw.lines().size(), in, out);
     }
@@ -141,8 +150,24 @@ public final class Main {
 
         Pki pki = Pki.generate(hosts);
         RecordingWriter recording = new RecordingWriter(out, upstreamUri.toString());
+        Upstream upstream = Upstream.of(upstreamUri);
+        Exercise exercise = options.containsKey("exercise")
+                ? new Exercise(upstream, recording, Duration.ofSeconds(Long.parseLong(options.get("exercise"))),
+                        Exercise.PAUSE)
+                : null;
+        if (exercise != null) {
+            exercise.done().whenComplete((result, error) -> {
+                if (error != null) {
+                    log.error("The loadout change failed: {}", error.toString());
+                } else if (result.skipped() != null) {
+                    log.error("No loadout change: {}", result.skipped());
+                } else {
+                    log.info("Changed the loadout and put it back");
+                }
+            });
+        }
         TlsServer server = TlsServer.record(
-                new InetSocketAddress(bind, port), pki.serverContext(), Upstream.of(upstreamUri), recording);
+                new InetSocketAddress(bind, port), pki.serverContext(), upstream, recording, exercise);
         pki.writeCa(ca);
         log.info("Recording {} as {} on {}:{} to {}", upstreamUri, hosts, bind.getHostAddress(), server.port(), out);
         log.info("Start the game with -javaagent:replay-agent.jar -Dprometheus.replay.hosts={}"
@@ -152,6 +177,9 @@ public final class Main {
         CountDownLatch stopped = new CountDownLatch(1);
         Runtime.getRuntime().addShutdownHook(new Thread(() -> {
             server.close();
+            if (exercise != null) {
+                exercise.close();
+            }
             try {
                 recording.close();
             } catch (Exception e) {

@@ -1,0 +1,25 @@
+{
+  "name": "dawn-data-replay",
+  "description": "Plain Dawn (Dawn Loader standalone) against dawn-replay serve on 127.0.0.1:443, as the Dawn patch's CI will run it: an offline account, and DAWN_ACCESS_TOKEN set to the replay's test token, so Dawn skips the Mojang login and nothing needs a real account. Nothing in the game reports to Verity, so the run passes after smokeSec. Use scripts/replay.sh, which fills in @REPLAY_CA@ and @DAWN_ACCESS_TOKEN@.",
+  "targets": [
+    { "minecraft": "1.21.11", "loader": "fabric" }
+  ],
+  "mods": [
+    { "path": "replay-agent/target/replay-agent.jar", "agent": true },
+    { "path": "deps/dawn-standalone.jar", "match": "always" },
+    { "modrinth": "fabric-api" }
+  ],
+  "jvm": {
+    "memoryMb": 3072,
+    "args": [
+      "-Dprometheus.replay.hosts=api.dawn.gg",
+      "-Dprometheus.replay.address=127.0.0.1",
+      "-Dprometheus.replay.ca=@REPLAY_CA@"
+    ]
+  },
+  "game": {
+    "env": { "DAWN_ACCESS_TOKEN": "@DAWN_ACCESS_TOKEN@" }
+  },
+  "display": { "mode": "headless" },
+  "test": { "startupTimeoutSec": 900, "timeoutSec": 1200, "smokeSec": 600 }
+}

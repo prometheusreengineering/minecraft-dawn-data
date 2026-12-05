@@ -14,3 +14,8 @@ replay-ca/
 deps/
 # verity-record.json with the recorder's CA filled in
 record-profile.json
+published*.jsonl
+replay-report/
+replay-profile.json
+replay-token.txt
+unanswered.txt

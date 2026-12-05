@@ -1,0 +1,153 @@
+name: Record
+
+# Every 6 hours (GitHub may run it less often): one game with plain Dawn signs in with the test account, and
+# dawn-replay records what Dawn's backend sends it, changing the account's loadout once and putting it back
+# (--exercise), since nobody uses the wardrobe here. The recording is then cut down to what can be published
+# (dawn-replay sanitize, which also refuses one the replay couldn't use) and goes, with dawn-replay and replay-agent,
+# to the snapshot branch, which the Dawn patch's CI replays.
+#
+# Only main runs here: no pull_request trigger, and the token's environment (verity-account, deployment branches:
+# main) refuses any other ref. So the only code that ever runs next to the token is code already merged here. The raw
+# recording and the recorder's log stay on the runner: neither is uploaded or printed.
+
+on:
+  schedule:
+    - cron: "41 */6 * * *"
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", LICENSE]
+
+permissions:
+  contents: read
+
+# One at a time; a queued run waits instead of cancelling the one that's signed in.
+concurrency:
+  group: record
+  cancel-in-progress: false
+
+jobs:
+  record:
+    name: Record
+    runs-on: ubuntu-latest
+    environment: verity-account
+    timeout-minutes: 40
+    # Pushes the snapshot branch.
+    permissions:
+      contents: write
+    steps:
+      # No credentials in .git/config: the game runs in this workspace. The push below passes the token itself.
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Build and unit test
+        run: mvn -B package
+      - name: Start the recorder
+        env:
+          # Long enough after Dawn has its loadout for its other startup calls to be done.
+          RECORD_EXERCISE: "20"
+          # The loadout change is done well within this.
+          RECORD_SMOKE_SEC: "180"
+        run: |
+          # Dawn's websocket only connects to port 443.
+          sudo sysctl -q -w net.ipv4.ip_unprivileged_port_start=443
+          scripts/start-recorder.sh
+      - name: Record
+        uses: prometheusreengineering/verity@v1
+        env:
+          VERITY_MSA_REFRESH_TOKEN: ${{ secrets.VERITY_MSA_REFRESH_TOKEN }}
+        with:
+          profile: record-profile.json
+          report-dir: record-report
+      - name: Stop the recorder
+        if: always()
+        run: |
+          scripts/stop-recorder.sh
+          # Only how the loadout change went; the rest of the log names the paths Dawn asked for.
+          grep -E "loadout|Loadout" recorder.log || echo "The recorder never got to the loadout change."
+      - name: Sanitize
+        run: java -jar dawn-replay/target/dawn-replay.jar sanitize --in recording.jsonl --out published.jsonl
+      - name: Publish the snapshot
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: |
+          dir="$(mktemp -d)"
+          cp published.jsonl dawn-replay/target/dawn-replay.jar replay-agent/target/replay-agent.jar "$dir"/
+          jq -n --arg at "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg run "$RUN_URL" --arg commit "$(git rev-parse HEAD)" \
+            --argjson version "$(head -1 published.jsonl | jq .version)" \
+            --arg dawn "$(sha256sum deps/dawn-standalone.jar | cut -d' ' -f1)" \
+            --argjson targets "$(jq -c .targets verity-record.json)" \
+            '{recordedAt: $at, version: $version, dawnStandaloneSha256: $dawn, targets: $targets, run: $run,
+              dataCommit: $commit}' > "$dir/manifest.json"
+          cat "$dir/manifest.json"
+          cd "$dir"
+          git init -q -b snapshot
+          git add .
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
+            commit -q -m "snapshot of $(jq -r .recordedAt manifest.json)"
+          # One commit, replaced each time: readers see the old files or the new ones, never a gap, and no history
+          # piles up.
+          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" snapshot
+
+  # A failed recording is otherwise easy to miss: the patch's CI keeps replaying the last good snapshot. So a second
+  # failure in a row opens an issue (one at a time), and the next success closes it. Runs without the account's
+  # environment, so it never sees the token.
+  alert:
+    name: Alert
+    needs: record
+    if: ${{ always() && (needs.record.result == 'failure' || needs.record.result == 'success') }}
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+      actions: read # the previous run's result
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      RUN_ID: ${{ github.run_id }}
+      TITLE: Recording is failing
+      RESULT: ${{ needs.record.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - name: Open or close the issue
+        run: |
+          open="$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
+            --jq ".[] | select(.title == \"$TITLE\") | .number" | head -1)"
+          if [ "$RESULT" = success ]; then
+            if [ -n "$open" ]; then
+              gh issue close "$open" --comment "Recording works again: $RUN_URL"
+            fi
+            exit 0
+          fi
+          if [ -n "$open" ]; then
+            echo "Issue #$open is already open."
+            exit 0
+          fi
+          # One failure is usually a blip. A dead token or a broken recorder fails every run, so only open an issue
+          # when the previous finished run failed too.
+          previous="$(gh run list --workflow record.yml --branch main --status completed --limit 20 \
+            --json databaseId,conclusion \
+            --jq "[.[] | select(.databaseId != $RUN_ID and (.conclusion == \"success\" or .conclusion == \"failure\"))][0].conclusion // \"\"")"
+          if [ "$previous" != failure ]; then
+            echo "First failure in a row (the previous run: ${previous:-none}), so no issue yet."
+            exit 0
+          fi
+          gh issue create --title "$TITLE" --body "$(cat <<BODY
+          The record workflow failed twice in a row, most recently: $RUN_URL
+
+          Until it records again, the Dawn patch's CI replays an older snapshot. This issue closes itself after the
+          next successful run.
+
+          - **Sign-in failing** (Microsoft or Xbox Live refusing the refresh token): the test account's token expired
+            or was revoked. Make a new one with \`verity account ci-token <name>\` and replace the
+            \`VERITY_MSA_REFRESH_TOKEN\` secret in the \`verity-account\` environment.
+          - **Sanitize refusing the recording** ("can't be replayed", or "extend Sanitizer"): Dawn changed what it
+            asks for or sends. Record locally with \`scripts/record.sh\` and compare.
+          - **No loadout change** in the "Stop the recorder" step: the test account needs a Dawn cosmetic it owns.
+          BODY
+          )"

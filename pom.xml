@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 http://maven.apache.org/xsd/maven-4.0.0.xsd">
+    <modelVersion>4.0.0</modelVersion>
+
+    <groupId>ing.prometheusreengineer.minecraft</groupId>
+    <artifactId>minecraft-dawn-data</artifactId>
+    <version>1.0.0</version>
+    <packaging>pom</packaging>
+
+    <!-- replay-agent first: dawn-replay's end-to-end test runs a game-like JVM with the packaged agent. -->
+    <modules>
+        <module>replay-agent</module>
+        <module>dawn-replay</module>
+    </modules>
+</project>

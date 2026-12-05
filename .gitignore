@@ -1,0 +1,11 @@
+target/
+dependency-reduced-pom.xml
+.idea/
+*.iml
+**/.DS_Store
+
+# Verity reports and local recordings: a raw recording holds the account's session and is never committed
+verity-report/
+record-report/
+recording*.jsonl
+replay-ca/

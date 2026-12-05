@@ -20,7 +20,8 @@ import java.time.Instant;
  * or {@code <name>Base64} when they aren't ({@link Bodies}).
  *
  * <ul>
- *   <li>{@code recording}: {@code version}, {@code recordedAt}, {@code upstream}.
+ *   <li>{@code recording}: {@code version}, {@code recordedAt}, {@code upstream}; {@code sanitized} once
+ *       {@link Sanitizer} has cut it down for publishing.
  *   <li>{@code http}: {@code method}, {@code path}, {@code request} (the body sent), {@code status},
  *       {@code contentType}, {@code body}; {@code redacted} instead of bodies for login calls; {@code error} instead
  *       of the answer when the backend couldn't be reached.

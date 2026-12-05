@@ -4,8 +4,9 @@ Test data for [Prometheus' Dawn patch](https://github.com/prometheusreengineerin
 the signed-in wardrobe (owned, equipped, pinned cosmetics) by replaying a session that was recorded here with the test
 account, so its pull requests need no account or secret. It is not a service for players.
 
-**Status:** recording works. Serving a recording (replay mode), the publishing filter and the scheduled record job come
-next, after a first recording shows what Dawn's websocket says.
+**Status:** recording, the publishing filter and replay work locally and in tests. A real game has been recorded; one
+hasn't yet been run against the replay. The scheduled record job, the snapshot branch and the Dawn patch's replay job
+come next.
 
 ## How Dawn is redirected
 
@@ -37,8 +38,7 @@ checks, and writes each call and websocket message to `recording.jsonl` (format:
 - Token-named fields and parameters, and JWT-shaped strings, are redacted everywhere else.
 
 A raw recording still holds the account's session (profile, owned cosmetics, friends), so it is never committed or
-published as is. The publishing filter will keep only an allowlist and replace the account's own data, as
-minecraft-essential-data does.
+published as is: see [Publishing](#publishing).
 
 To record locally, build with `mvn package`, then run:
 ```
@@ -46,6 +46,40 @@ VERITY_CLI=/path/to/verity-cli-all.jar scripts/record.sh
 ```
 It downloads Dawn Loader standalone, starts the recorder and runs `verity-record.json` (plain Dawn on 1.21.11 with the
 account Verity has). On Linux, port 443 needs `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443`.
+
+## Publishing
+
+`dawn-replay sanitize --in recording.jsonl --out published.jsonl` cuts a recording down to an allowlist (`Sanitizer`):
+- Only the endpoints a replayed wardrobe needs are kept. The catalog and the loader's manifest are the same for every
+  account and are kept as they are.
+- Every other body keeps its shape but not its values:
+  - The account's id and names become a test user's (`00000000-0000-4000-8000-00000000da00`, `PrometheusTest`).
+  - Friends, trades and bans are emptied.
+  - Times become one fixed time, and pagination cursors become `page-N`.
+  - Any other string is blanked, unless it's an enum constant, a number, a cosmetic id, a loadout slot or a websocket
+    channel.
+- Of the websocket, the protocol and the wardrobe's own events are kept; pushes on other channels (messages, friends,
+  trades) are dropped.
+- Login calls are dropped.
+
+It then checks its own output and refuses to write a file that still holds the account's id, a name or a token outside
+the public bodies.
+
+## Replaying
+
+`dawn-replay serve --recording published.jsonl` is `api.dawn.gg` again, from the recording (`ReplayBackend`):
+- **REST:** answered with what was recorded for the same method and path, with its query or else without.
+- **Equipped loadout:** kept as state. A `PUT cosmetics/equipped` replaces the slots and bumps the revision, and every
+  websocket subscribed to `cosmetics.loadout` gets `cosmetics.loadout.changed`, as from the real backend.
+- **Login:** answered with an unsigned test JWT for the recording's user. `--token FILE` writes one for
+  `DAWN_ACCESS_TOKEN`.
+- **Websocket:** the recorded welcome, the recorded answer to each subscription, and a ping each heartbeat.
+- **Anything else:** a 404, listed in `--unanswered FILE`.
+
+To run a game against it as the patch's CI will (an offline account, no real one involved):
+```
+VERITY_CLI=/path/to/verity-cli-all.jar scripts/replay.sh published.jsonl
+```
 
 ## Limits
 

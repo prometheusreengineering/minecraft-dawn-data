@@ -1,0 +1,39 @@
+name: Build
+
+# Builds and unit-tests replay-agent and dawn-replay, on pull requests and pushes to main. No secrets, no environment
+# and no game, so pull requests (forks too) need no approval. Recording (with the account) will only ever run from main.
+on:
+  pull_request:
+    paths-ignore: ["**.md", LICENSE]
+  push:
+    branches: [main]
+    paths-ignore: ["**.md", LICENSE]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: build-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Build (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        # The agent's end-to-end test runs a JVM against loopback on both, as the game will.
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: maven
+      - name: Build and unit test
+        run: mvn -B package

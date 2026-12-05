@@ -13,7 +13,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
 /**
- * {@code java -jar dawn-replay.jar record [options]}: records a session against Dawn's real backend.
+ * {@code java -jar dawn-replay.jar <command> [options]}.
+ *
+ * <p>{@code record}: records a session against Dawn's real backend.
  *
  * <pre>
  *   --out FILE         the recording (recording.jsonl)
@@ -24,19 +26,47 @@ import org.slf4j.LoggerFactory;
  *   --hosts LIST       the names the certificate is for (api.dawn.gg); the agent's prometheus.replay.hosts
  *   --upstream URL     the real backend (https://api.dawn.gg)
  * </pre>
+ *
+ * <p>{@code sanitize}: cuts a recording down to what can be published ({@link Sanitizer}).
+ *
+ * <pre>
+ *   --in FILE          the raw recording (recording.jsonl)
+ *   --out FILE         the published one (published.jsonl)
+ * </pre>
  */
 public final class Main {
     private static final Logger log = LoggerFactory.getLogger(Main.class);
 
     private Main() {}
 
+    private static final String USAGE = String.join("\n",
+            "usage: dawn-replay record [--out FILE] [--ca FILE] [--bind ADDRESS] [--port PORT] [--hosts LIST]"
+                    + " [--upstream URL]",
+            "       dawn-replay sanitize [--in FILE] [--out FILE]");
+
     public static void main(String[] args) throws Exception {
-        if (args.length == 0 || !args[0].equals("record")) {
-            System.err.println("usage: dawn-replay record [--out FILE] [--ca FILE] [--bind ADDRESS] [--port PORT]"
-                    + " [--hosts LIST] [--upstream URL]");
-            System.exit(2);
+        String command = args.length == 0 ? "" : args[0];
+        Map<String, String> options = options(Arrays.copyOfRange(args, Math.min(1, args.length), args.length));
+        switch (command) {
+            case "record" -> record(options);
+            case "sanitize" -> sanitize(options);
+            default -> {
+                System.err.println(USAGE);
+                System.exit(2);
+            }
         }
-        Map<String, String> options = options(Arrays.copyOfRange(args, 1, args.length));
+    }
+
+    private static void sanitize(Map<String, String> options) throws Exception {
+        Path in = Path.of(options.getOrDefault("in", "recording.jsonl"));
+        Path out = Path.of(options.getOrDefault("out", "published.jsonl"));
+        Recording raw = Recording.read(in);
+        Recording published = Sanitizer.sanitize(raw);
+        published.write(out);
+        log.info("Kept {} of {} lines of {} in {}", published.lines().size(), raw.lines().size(), in, out);
+    }
+
+    private static void record(Map<String, String> options) throws Exception {
         Path out = Path.of(options.getOrDefault("out", "recording.jsonl"));
         Path ca = Path.of(options.getOrDefault("ca", "replay-ca/ca.pem"));
         InetAddress bind = InetAddress.getByName(options.getOrDefault("bind", "127.0.0.1"));

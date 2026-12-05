@@ -230,7 +230,7 @@ final class RecordHandler extends SimpleChannelInboundHandler<Object> {
                         "wss://" + request.headers().get(HttpHeaderNames.HOST) + path,
                         subprotocol,
                         false,
-                        RecordServer.MAX_CONTENT)
+                        TlsServer.MAX_CONTENT)
                 .newHandshaker(request);
         if (shaker == null) {
             ws.abort();
@@ -250,7 +250,7 @@ final class RecordHandler extends SimpleChannelInboundHandler<Object> {
             line.addProperty("status", 101);
             recording.write(line);
             log.info("ws #{} {} open", conn, Redaction.path(path));
-            channel.pipeline().addBefore(ctx.name(), "ws-aggregator", new WebSocketFrameAggregator(RecordServer.MAX_CONTENT));
+            channel.pipeline().addBefore(ctx.name(), "ws-aggregator", new WebSocketFrameAggregator(TlsServer.MAX_CONTENT));
             ws.request(1);
             channel.config().setAutoRead(true);
         });

@@ -2,6 +2,7 @@ package ing.prometheusreengineer.minecraft.dawn.replay;
 
 import io.netty.bootstrap.ServerBootstrap;
 import io.netty.channel.Channel;
+import io.netty.channel.ChannelHandler;
 import io.netty.channel.ChannelInitializer;
 import io.netty.channel.EventLoopGroup;
 import io.netty.channel.nio.NioEventLoopGroup;
@@ -13,21 +14,21 @@ import io.netty.handler.ssl.SslContext;
 import java.net.InetSocketAddress;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Supplier;
 
 /**
- * api.dawn.gg on loopback, passing everything through to the real backend and recording it: REST calls (from the
- * patch's proxy, whose upstream is api.dawn.gg) and Dawn's websocket, on one port as the real host has them.
+ * api.dawn.gg on loopback: TLS and HTTP on one port, as the real host has REST and the websocket, with a new handler
+ * from {@code handlers} for each connection (the recorder's or the replay's).
  */
-final class RecordServer implements AutoCloseable {
+final class TlsServer implements AutoCloseable {
     static final int MAX_CONTENT = 32 * 1024 * 1024;
 
     private final EventLoopGroup boss = new NioEventLoopGroup(1);
     private final EventLoopGroup workers = new NioEventLoopGroup();
     private final Channel channel;
 
-    private RecordServer(InetSocketAddress bind, SslContext ssl, Upstream upstream, RecordingWriter recording)
+    private TlsServer(InetSocketAddress bind, SslContext ssl, Supplier<ChannelHandler> handlers)
             throws InterruptedException {
-        AtomicInteger connections = new AtomicInteger();
         channel = new ServerBootstrap()
                 .group(boss, workers)
                 .channel(NioServerSocketChannel.class)
@@ -38,7 +39,7 @@ final class RecordServer implements AutoCloseable {
                                 .addLast("tls", ssl.newHandler(ch.alloc()))
                                 .addLast("http", new HttpServerCodec())
                                 .addLast("aggregator", new HttpObjectAggregator(MAX_CONTENT))
-                                .addLast("record", new RecordHandler(upstream, recording, connections));
+                                .addLast("handler", handlers.get());
                     }
                 })
                 .bind(bind)
@@ -46,9 +47,16 @@ final class RecordServer implements AutoCloseable {
                 .channel();
     }
 
-    static RecordServer start(InetSocketAddress bind, SslContext ssl, Upstream upstream, RecordingWriter recording)
+    static TlsServer start(InetSocketAddress bind, SslContext ssl, Supplier<ChannelHandler> handlers)
             throws InterruptedException {
-        return new RecordServer(bind, ssl, upstream, recording);
+        return new TlsServer(bind, ssl, handlers);
+    }
+
+    /** The recorder: everything passed through to {@code upstream} and recorded. */
+    static TlsServer record(InetSocketAddress bind, SslContext ssl, Upstream upstream, RecordingWriter recording)
+            throws InterruptedException {
+        AtomicInteger connections = new AtomicInteger();
+        return start(bind, ssl, () -> new RecordHandler(upstream, recording, connections));
     }
 
     int port() {

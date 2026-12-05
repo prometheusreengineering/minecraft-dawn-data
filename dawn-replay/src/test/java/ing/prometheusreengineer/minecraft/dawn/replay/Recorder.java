@@ -16,14 +16,14 @@ final class Recorder implements AutoCloseable {
     final Pki pki;
     final Path file;
     private final RecordingWriter writer;
-    private final RecordServer server;
+    private final TlsServer server;
 
     Recorder(Path dir) throws Exception {
         backend = new TestBackend();
         pki = Pki.generate(List.of(DawnLikeClient.HOST));
         file = dir.resolve("recording.jsonl");
         writer = new RecordingWriter(file, backend.restBase().toString());
-        server = RecordServer.start(new InetSocketAddress("127.0.0.1", 0), pki.serverContext(),
+        server = TlsServer.record(new InetSocketAddress("127.0.0.1", 0), pki.serverContext(),
                 Upstream.of(backend.restBase(), backend.wsBase()), writer);
     }
 

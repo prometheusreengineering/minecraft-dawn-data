@@ -46,7 +46,7 @@ public final class Main {
 
         Pki pki = Pki.generate(hosts);
         RecordingWriter recording = new RecordingWriter(out, upstreamUri.toString());
-        RecordServer server = RecordServer.start(
+        TlsServer server = TlsServer.record(
                 new InetSocketAddress(bind, port), pki.serverContext(), Upstream.of(upstreamUri), recording);
         pki.writeCa(ca);
         log.info("Recording {} as {} on {}:{} to {}", upstreamUri, hosts, bind.getHostAddress(), server.port(), out);

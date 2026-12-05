@@ -59,6 +59,12 @@ final class TlsServer implements AutoCloseable {
         return start(bind, ssl, () -> new RecordHandler(upstream, recording, connections));
     }
 
+    /** The replay: everything answered by {@code backend}. */
+    static TlsServer serve(InetSocketAddress bind, SslContext ssl, ReplayBackend backend) throws InterruptedException {
+        AtomicInteger connections = new AtomicInteger();
+        return start(bind, ssl, () -> new ServeHandler(backend, connections));
+    }
+
     int port() {
         return ((InetSocketAddress) channel.localAddress()).getPort();
     }

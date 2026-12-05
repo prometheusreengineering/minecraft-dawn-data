@@ -1,8 +1,11 @@
 package ing.prometheusreengineer.minecraft.dawn.replay;
 
+import java.io.IOException;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Arrays;
 import java.util.HashMap;
@@ -33,6 +36,15 @@ import org.slf4j.LoggerFactory;
  *   --in FILE          the raw recording (recording.jsonl)
  *   --out FILE         the published one (published.jsonl)
  * </pre>
+ *
+ * <p>{@code serve}: plays a recording back as api.dawn.gg ({@link ReplayBackend}).
+ *
+ * <pre>
+ *   --recording FILE   the recording (published.jsonl)
+ *   --ca, --bind, --port, --hosts   as for record
+ *   --token FILE       where to write an access token for the recording's user, for DAWN_ACCESS_TOKEN (optional)
+ *   --unanswered FILE  where to list the requests the recording couldn't answer, kept up to date (optional)
+ * </pre>
  */
 public final class Main {
     private static final Logger log = LoggerFactory.getLogger(Main.class);
@@ -42,7 +54,9 @@ public final class Main {
     private static final String USAGE = String.join("\n",
             "usage: dawn-replay record [--out FILE] [--ca FILE] [--bind ADDRESS] [--port PORT] [--hosts LIST]"
                     + " [--upstream URL]",
-            "       dawn-replay sanitize [--in FILE] [--out FILE]");
+            "       dawn-replay sanitize [--in FILE] [--out FILE]",
+            "       dawn-replay serve [--recording FILE] [--ca FILE] [--bind ADDRESS] [--port PORT] [--hosts LIST]"
+                    + " [--token FILE] [--unanswered FILE]");
 
     public static void main(String[] args) throws Exception {
         String command = args.length == 0 ? "" : args[0];
@@ -50,6 +64,7 @@ public final class Main {
         switch (command) {
             case "record" -> record(options);
             case "sanitize" -> sanitize(options);
+            case "serve" -> serve(options);
             default -> {
                 System.err.println(USAGE);
                 System.exit(2);
@@ -64,6 +79,56 @@ public final class Main {
         Recording published = Sanitizer.sanitize(raw);
         published.write(out);
         log.info("Kept {} of {} lines of {} in {}", published.lines().size(), raw.lines().size(), in, out);
+    }
+
+    private static void serve(Map<String, String> options) throws Exception {
+        Path file = Path.of(options.getOrDefault("recording", "published.jsonl"));
+        Path ca = Path.of(options.getOrDefault("ca", "replay-ca/ca.pem"));
+        InetAddress bind = InetAddress.getByName(options.getOrDefault("bind", "127.0.0.1"));
+        int port = Integer.parseInt(options.getOrDefault("port", "443"));
+        List<String> hosts = Arrays.asList(options.getOrDefault("hosts", "api.dawn.gg").split(","));
+
+        ReplayBackend backend = new ReplayBackend(Recording.read(file));
+        if (options.containsKey("token")) {
+            write(Path.of(options.get("token")), backend.accessToken() + "\n");
+        }
+        if (options.containsKey("unanswered")) {
+            Path unanswered = Path.of(options.get("unanswered"));
+            write(unanswered, "");
+            backend.onUnanswered(what -> {
+                try {
+                    write(unanswered, String.join("\n", backend.unanswered()) + "\n");
+                } catch (IOException e) {
+                    log.warn("writing {} failed: {}", unanswered, e.toString());
+                }
+            });
+        }
+        Pki pki = Pki.generate(hosts);
+        TlsServer server = TlsServer.serve(new InetSocketAddress(bind, port), pki.serverContext(), backend);
+        pki.writeCa(ca);
+        log.info("Replaying {} as {} on {}:{} for user {}", file, hosts, bind.getHostAddress(), server.port(),
+                backend.userId());
+        log.info("Start the game with -javaagent:replay-agent.jar -Dprometheus.replay.hosts={}"
+                        + " -Dprometheus.replay.address={} -Dprometheus.replay.ca={}",
+                String.join(",", hosts), bind.getHostAddress(), ca.toAbsolutePath());
+
+        CountDownLatch stopped = new CountDownLatch(1);
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            server.close();
+            List<String> unanswered = backend.unanswered();
+            log.info("Stopped; {} unanswered{}", unanswered.size(),
+                    unanswered.isEmpty() ? "" : ": " + String.join(", ", unanswered));
+            stopped.countDown();
+        }));
+        stopped.await();
+    }
+
+    private static void write(Path file, String text) throws IOException {
+        Path parent = file.toAbsolutePath().getParent();
+        if (parent != null) {
+            Files.createDirectories(parent);
+        }
+        Files.writeString(file, text, StandardCharsets.UTF_8);
     }
 
     private static void record(Map<String, String> options) throws Exception {

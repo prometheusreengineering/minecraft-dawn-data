@@ -9,3 +9,8 @@ verity-report/
 record-report/
 recording*.jsonl
 replay-ca/
+
+# Dawn Loader standalone, downloaded by scripts/record.sh; not redistributed
+deps/
+# verity-record.json with the recorder's CA filled in
+record-profile.json

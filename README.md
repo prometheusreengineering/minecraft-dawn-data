@@ -4,9 +4,9 @@ Test data for [Prometheus' Dawn patch](https://github.com/prometheusreengineerin
 the signed-in wardrobe (owned, equipped, pinned cosmetics) by replaying a session that was recorded here with the test
 account, so its pull requests need no account or secret. It is not a service for players.
 
-**Status:** recording, the publishing filter and replay work locally and in tests. A real game has been recorded; one
-hasn't yet been run against the replay. The scheduled record job, the snapshot branch and the Dawn patch's replay job
-come next.
+**Status:** recording, the publishing filter and replay work locally and in tests, and a real game has been recorded
+and replayed. The record workflow publishes the snapshot branch once its `verity-account` environment exists. The Dawn
+patch's replay job comes next.
 
 ## How Dawn is redirected
 
@@ -44,8 +44,33 @@ To record locally, build with `mvn package`, then run:
 ```
 VERITY_CLI=/path/to/verity-cli-all.jar scripts/record.sh
 ```
-It downloads Dawn Loader standalone, starts the recorder and runs `verity-record.json` (plain Dawn on 1.21.11 with the
-account Verity has). On Linux, port 443 needs `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443`.
+It downloads Dawn Loader standalone, starts the recorder (`scripts/start-recorder.sh`) and runs `verity-record.json`
+(plain Dawn on 1.21.11 with the account Verity has). On Linux, port 443 needs
+`sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443`.
+
+With `RECORD_EXERCISE=SECONDS`, the recorder changes the loadout itself (`Exercise`), so a recording nobody uses the
+wardrobe in still holds the equip flow:
+1. It waits until Dawn has fetched its loadout and subscribed to `cosmetics.loadout`, then that many seconds more.
+2. It equips an owned cosmetic, or unequips everything when the account owns nothing else, with the headers Dawn sent.
+3. The backend pushes `cosmetics.loadout.changed` and Dawn fetches the loadout again.
+4. It puts the loadout back as it was.
+
+`RECORD_SMOKE_SEC` sets how long the game stays open.
+
+### The record workflow
+
+`.github/workflows/record.yml` runs every 6 hours, by hand, and on pushes to main:
+- It records one headless session with the test account, with `RECORD_EXERCISE=20`.
+- It sanitizes the recording.
+- It force-pushes one commit to the `snapshot` branch: `published.jsonl`, `dawn-replay.jar`, `replay-agent.jar` and
+  `manifest.json` (when, from which commit and run, the format version, Dawn Loader standalone's SHA-256 and the
+  targets).
+- A second failure in a row opens an issue, and the next success closes it.
+
+It needs the `verity-account` environment, with deployment branches limited to main and the test account's
+`VERITY_MSA_REFRESH_TOKEN` (`verity account ci-token <name>`). The test account must own a Dawn cosmetic, or wear one.
+The raw recording and the recorder's log never leave the runner. The Verity report it uploads holds the game's logs, as
+essential-data's does.
 
 ## Publishing
 
@@ -63,7 +88,9 @@ account Verity has). On Linux, port 443 needs `sudo sysctl -w net.ipv4.ip_unpriv
 - Login calls are dropped.
 
 It then checks its own output and refuses to write a file that still holds the account's id, a name or a token outside
-the public bodies.
+the public bodies. It also refuses one the replay couldn't use (`Replayable`): one without the profile, the catalog,
+the owned and equipped cosmetics, a loadout change with its push, or the websocket's welcome and loadout
+subscription.
 
 ## Replaying
 

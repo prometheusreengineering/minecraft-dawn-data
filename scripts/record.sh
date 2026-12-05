@@ -4,6 +4,8 @@
 #
 #   VERITY_CLI=/path/to/verity-cli-all.jar scripts/record.sh
 #
+# The game shows its window, so you can use Dawn while it records; RECORD_DISPLAY=headless hides it (CI).
+#
 # Build first (mvn package). The recording is raw: it holds the account's session (never its headers or tokens), so it
 # stays on this machine until the publishing filter exists.
 set -euo pipefail
@@ -42,4 +44,4 @@ done
 ca="$(cd replay-ca && pwd)/ca.pem"
 if command -v cygpath >/dev/null; then ca="$(cygpath -m "$ca")"; fi
 sed "s|@REPLAY_CA@|$ca|" verity-record.json > record-profile.json
-java -jar "$verity" run record-profile.json -r record-report
+java -jar "$verity" run record-profile.json -r record-report --display "${RECORD_DISPLAY:-window}"

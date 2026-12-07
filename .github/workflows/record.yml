@@ -70,6 +70,17 @@ jobs:
           scripts/stop-recorder.sh
           # Only how the loadout change went; the rest of the log names the paths Dawn asked for.
           grep -E "loadout|Loadout" recorder.log || echo "The recorder never got to the loadout change."
+      # Dawn's loader downloads its libraries when the game starts. When it can't (Maven Central answers HTTP 429 now
+      # and then), Dawn never loads, the game still passes Verity's smoke test, and Sanitize would only say the
+      # recording has no session. Say why instead.
+      - name: Check that Dawn loaded
+        run: |
+          failed="$(cat record-report/targets/*/output.log 2>/dev/null             | grep -oE "Failed to download lib [^]<]+|Unable to download assets" | sort -u || true)"
+          if [ -n "$failed" ]; then
+            echo "::error::Dawn's loader couldn't download what it needs, so Dawn never loaded. Usually a transient rate limit (HTTP 429 from Maven Central); the next run records again."
+            echo "$failed"
+            exit 1
+          fi
       - name: Sanitize
         run: java -jar dawn-replay/target/dawn-replay.jar sanitize --in recording.jsonl --out published.jsonl
       - name: Publish the snapshot
@@ -149,5 +160,8 @@ jobs:
           - **Sanitize refusing the recording** ("can't be replayed", or "extend Sanitizer"): Dawn changed what it
             asks for or sends. Record locally with \`scripts/record.sh\` and compare.
           - **No loadout change** in the "Stop the recorder" step: the test account needs a Dawn cosmetic it owns.
+          - **Dawn never loaded** (the "Check that Dawn loaded" step failed): Dawn's loader couldn't download its
+            libraries, usually because Maven Central rate-limited the runner (HTTP 429). Twice in a row is unusual:
+            check whether the listed URLs still exist.
           BODY
           )"

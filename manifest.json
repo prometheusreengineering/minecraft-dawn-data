@@ -1,0 +1,13 @@
+{
+  "recordedAt": "2026-12-12T09:58:45Z",
+  "version": 1,
+  "dawnStandaloneSha256": "2562c3f67613debdff4c9f698ecfecde9eeb14bb39ff5f1a7fece2fc3beb274c",
+  "targets": [
+    {
+      "minecraft": "1.21.11",
+      "loader": "fabric"
+    }
+  ],
+  "run": "https://github.com/prometheusreengineering/minecraft-dawn-data/actions/runs/48960267661",
+  "dataCommit": "4411d0ff90b81328be8a74105c85aac8918c3c54"
+}

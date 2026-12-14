@@ -48,6 +48,8 @@ import org.slf4j.LoggerFactory;
  *   --ca, --bind, --port, --hosts   as for record
  *   --token FILE       where to write an access token for the recording's user, for DAWN_ACCESS_TOKEN (optional)
  *   --unanswered FILE  where to list the requests the recording couldn't answer, kept up to date (optional)
+ *   --manifests DIR    Dawn's manifests for the versions not recorded, as DIR/&lt;minecraft&gt;-&lt;loader&gt;/manifest.json
+ *                      (optional; the patch's CI passes the ones dawn_targets.py downloaded)
  * </pre>
  */
 public final class Main {
@@ -60,7 +62,7 @@ public final class Main {
                     + " [--upstream URL] [--exercise SECONDS]",
             "       dawn-replay sanitize [--in FILE] [--out FILE]",
             "       dawn-replay serve [--recording FILE] [--ca FILE] [--bind ADDRESS] [--port PORT] [--hosts LIST]"
-                    + " [--token FILE] [--unanswered FILE]");
+                    + " [--token FILE] [--unanswered FILE] [--manifests DIR]");
 
     public static void main(String[] args) throws Exception {
         String command = args.length == 0 ? "" : args[0];
@@ -97,7 +99,11 @@ public final class Main {
         int port = Integer.parseInt(options.getOrDefault("port", "443"));
         List<String> hosts = Arrays.asList(options.getOrDefault("hosts", "api.dawn.gg").split(","));
 
-        ReplayBackend backend = new ReplayBackend(Recording.read(file));
+        Path manifests = options.containsKey("manifests") ? Path.of(options.get("manifests")) : null;
+        if (manifests != null && !Files.isDirectory(manifests)) {
+            throw new IllegalArgumentException("--manifests " + manifests + " isn't a folder");
+        }
+        ReplayBackend backend = new ReplayBackend(Recording.read(file), manifests);
         if (options.containsKey("token")) {
             write(Path.of(options.get("token")), backend.accessToken() + "\n");
         }

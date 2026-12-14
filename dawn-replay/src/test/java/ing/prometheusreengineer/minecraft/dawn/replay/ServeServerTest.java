@@ -8,16 +8,22 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 
 /** Serve mode, played from the published form of {@link SanitizerTest}'s session, as a Dawn-like client sees it. */
 class ServeServerTest {
     private static final Map<String, String> AUTHORIZED = Map.of("Authorization", "Bearer test");
+
+    @TempDir
+    Path manifests;
 
     private ReplayBackend backend;
     private TlsServer server;
@@ -40,7 +46,7 @@ class ServeServerTest {
                 """));
         Recording published = Sanitizer.sanitize(new Recording(SanitizerTest.header(), lines));
 
-        backend = new ReplayBackend(published);
+        backend = new ReplayBackend(published, manifests);
         Pki pki = Pki.generate(List.of(DawnLikeClient.HOST));
         server = TlsServer.serve(new InetSocketAddress("127.0.0.1", 0), pki.serverContext(), backend);
         client = DawnLikeClient.trusting(pki.ca(), "127.0.0.1", server.port());
@@ -70,6 +76,25 @@ class ServeServerTest {
         DawnLikeClient.Response missing = client.request("GET", "/v2/gameplay/me/streak", null, AUTHORIZED);
         assertEquals(404, missing.status());
         assertEquals(List.of("GET /v2/gameplay/me/streak"), backend.unanswered());
+    }
+
+    @Test
+    void answersManifestsNotRecordedFromTheFolder() throws Exception {
+        Files.createDirectories(manifests.resolve("1.8.9-forge"));
+        Files.writeString(manifests.resolve("1.8.9-forge/manifest.json"), "{\"minecraft_version\": \"1.8.9\"}");
+
+        DawnLikeClient.Response manifest =
+                client.request("GET", "/v2/deployments/game/stable/1.8.9-forge/manifest.json", null, Map.of());
+        assertEquals(200, manifest.status());
+        assertEquals("1.8.9", json(manifest).get("minecraft_version").getAsString());
+
+        // A version the folder lacks, or a path that only looks like one, is off the recording as usual.
+        assertEquals(404, client.request(
+                "GET", "/v2/deployments/game/stable/1.20.1-fabric/manifest.json", null, Map.of()).status());
+        assertEquals(404, client.request(
+                "GET", "/v2/deployments/game/stable/..%2F1.8.9-forge/manifest.json", null, Map.of()).status());
+        assertEquals(List.of("GET /v2/deployments/game/stable/1.20.1-fabric/manifest.json",
+                "GET /v2/deployments/game/stable/..%2F1.8.9-forge/manifest.json"), backend.unanswered());
     }
 
     @Test

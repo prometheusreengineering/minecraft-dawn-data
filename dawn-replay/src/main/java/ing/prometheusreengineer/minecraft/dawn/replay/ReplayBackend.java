@@ -6,7 +6,11 @@ import com.google.gson.JsonObject;
 import com.google.gson.JsonParseException;
 import com.google.gson.JsonParser;
 import com.google.gson.JsonPrimitive;
+import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.security.SecureRandom;
 import java.time.Duration;
 import java.time.Instant;
@@ -21,6 +25,8 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 
@@ -38,6 +44,11 @@ import org.slf4j.LoggerFactory;
  *
  * <p>The websocket's welcome and its answers to subscriptions come from the recording too; a channel it never saw is
  * simply subscribed. What can't be answered is listed in {@link #unanswered()}. Thread-safe.
+ *
+ * <p>Dawn Loader asks for its Minecraft version's manifest before it loads Dawn, and a recording holds only the version
+ * it was recorded on. Given a manifests folder, the others come from {@code <folder>/<minecraft>-<loader>/manifest.json}:
+ * the manifests are public, the same for everyone, and the patch's CI downloads each one from Dawn
+ * ({@code dawn_targets.py plan}). The recorded one still wins for its own version.
  */
 final class ReplayBackend {
     private static final Logger log = LoggerFactory.getLogger(ReplayBackend.class);
@@ -46,6 +57,8 @@ final class ReplayBackend {
     static final String LOADOUT_CHANNEL = "cosmetics.loadout";
     static final Duration TOKEN_LIFETIME = Duration.ofMinutes(15);
     static final String REFRESH_TOKEN = "prometheus-replay-refresh";
+    private static final Pattern MANIFEST =
+            Pattern.compile("/v2/deployments/game/stable/([0-9][0-9.]*-[a-z]+)/manifest\\.json");
 
     record Reply(int status, String contentType, byte[] body) {
         static Reply json(int status, JsonElement body) {
@@ -71,12 +84,19 @@ final class ReplayBackend {
     private final Set<String> unanswered = new LinkedHashSet<>();
     private final List<Consumer<String>> unansweredListeners = new CopyOnWriteArrayList<>();
     private final SecureRandom random = new SecureRandom();
+    private final Path manifests;
 
     private JsonObject equipped;
     private long revision;
     private boolean revisionIsString = true;
 
     ReplayBackend(Recording recording) {
+        this(recording, null);
+    }
+
+    /** With {@code manifests}, a folder of Dawn's public manifests for the versions not recorded, or null. */
+    ReplayBackend(Recording recording, Path manifests) {
+        this.manifests = manifests;
         Sanitizer.Identity identity = Sanitizer.Identity.of(recording);
         userId = identity.userId();
         userName = identity.names().stream().findFirst().orElse(Sanitizer.USER_NAME);
@@ -179,6 +199,12 @@ final class ReplayBackend {
         if (line == null) {
             line = byBarePath.get(method + " " + bare);
         }
+        if (line == null && method.equals("GET")) {
+            Reply manifest = manifest(bare);
+            if (manifest != null) {
+                return manifest;
+            }
+        }
         if (line == null) {
             noteUnanswered(method + " " + bare);
             JsonObject body = new JsonObject();
@@ -187,6 +213,23 @@ final class ReplayBackend {
             return Reply.json(404, body);
         }
         return recorded(line);
+    }
+
+    /** The manifest for {@code path} from the manifests folder, or null when it isn't one or the folder lacks it. */
+    private Reply manifest(String path) {
+        Matcher matcher = MANIFEST.matcher(path);
+        if (manifests == null || !matcher.matches()) {
+            return null;
+        }
+        Path file = manifests.resolve(matcher.group(1)).resolve("manifest.json");
+        if (!Files.isRegularFile(file)) {
+            return null;
+        }
+        try {
+            return new Reply(200, JSON, Files.readAllBytes(file));
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private static Reply recorded(JsonObject line) {

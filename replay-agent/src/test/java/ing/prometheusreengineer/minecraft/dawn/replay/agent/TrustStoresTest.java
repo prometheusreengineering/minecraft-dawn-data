@@ -21,7 +21,7 @@ class TrustStoresTest {
 
     @Test
     void keepsTheJdkCasAndAddsTheReplayCa() throws Exception {
-        Path pem = selfSignedCa(dir);
+        Path pem = selfSignedCa(dir, "CN=Test CA");
         KeyStore jdk = KeyStore.getInstance(KeyStore.getDefaultType());
         try (InputStream in = Files.newInputStream(TrustStores.jdkCacerts())) {
             jdk.load(in, TrustStores.PASSWORD);
@@ -47,12 +47,13 @@ class TrustStoresTest {
         assertDoesNotThrow(() -> trust.checkServerTrusted(new X509Certificate[] {ca}, "ECDHE_ECDSA"));
     }
 
-    private static Path selfSignedCa(Path dir) throws Exception {
+    /** A CA made with the build JDK's keytool, as a PEM file. */
+    static Path selfSignedCa(Path dir, String name) throws Exception {
         String keytool = Path.of(System.getProperty("java.home"), "bin", "keytool").toString();
         Path store = dir.resolve("ca.p12");
         Path pem = dir.resolve("ca.pem");
         run(keytool, "-genkeypair", "-alias", "ca", "-keyalg", "EC", "-groupname", "secp256r1", "-dname",
-                "CN=Test CA", "-ext", "bc:c", "-validity", "1", "-keystore", store.toString(), "-storepass", "changeit");
+                name, "-ext", "bc:c", "-validity", "1", "-keystore", store.toString(), "-storepass", "changeit");
         run(keytool, "-exportcert", "-rfc", "-alias", "ca", "-keystore", store.toString(), "-storepass", "changeit",
                 "-file", pem.toString());
         return pem;

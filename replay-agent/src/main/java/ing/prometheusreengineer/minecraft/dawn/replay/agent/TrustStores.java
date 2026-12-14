@@ -5,6 +5,7 @@ import java.io.InputStream;
 import java.io.OutputStream;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.Paths;
 import java.security.GeneralSecurityException;
 import java.security.KeyStore;
 import java.security.cert.Certificate;
@@ -19,7 +20,7 @@ final class TrustStores {
 
     /** {@code java.home}'s cacerts, the store the default TrustManagerFactory reads when no other is set. */
     static Path jdkCacerts() {
-        return Path.of(System.getProperty("java.home"), "lib", "security", "cacerts");
+        return Paths.get(System.getProperty("java.home"), "lib", "security", "cacerts");
     }
 
     static KeyStore merge(Path cacerts, Path caPem) throws IOException, GeneralSecurityException {

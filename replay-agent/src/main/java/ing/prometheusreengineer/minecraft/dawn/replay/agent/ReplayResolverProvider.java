@@ -11,6 +11,9 @@ import java.util.stream.Stream;
  * HttpURLConnection (Dawn's REST calls and the patch's proxy) both look names up through {@link InetAddress}, so this
  * redirects them without touching Dawn's classes. The JDK loads it with the system class loader on the first lookup,
  * which sees it because a {@code -javaagent} jar is on the system class path.
+ *
+ * <p>The JDK has this provider interface from Java 18, so this class alone is compiled for 18; older JDKs never load it,
+ * and {@link NameServices} redirects them instead.
  */
 public final class ReplayResolverProvider extends InetAddressResolverProvider {
     @Override
@@ -32,7 +35,7 @@ public final class ReplayResolverProvider extends InetAddressResolverProvider {
         @Override
         public Stream<InetAddress> lookupByName(String host, LookupPolicy policy) throws UnknownHostException {
             if (replay.matches(host)) {
-                return Stream.of(InetAddress.getByAddress(host, replay.address().getAddress()));
+                return Stream.of(replay.resolve(host));
             }
             return builtin.lookupByName(host, policy);
         }

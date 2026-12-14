@@ -30,10 +30,19 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
+      # 8 and 17 for replay-agent's AgentJvmTest, which runs the agent on every Java Dawn's targets use; the last one
+      # listed (21) builds.
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: |
+            8
+            17
+            21
           cache: maven
       - name: Build and unit test
-        run: mvn -B package
+        shell: bash
+        run: |
+          sep=:; [ "$RUNNER_OS" = Windows ] && sep=';'
+          export REPLAY_JVMS="${JAVA_HOME_8_X64}${sep}${JAVA_HOME_17_X64}"
+          mvn -B package

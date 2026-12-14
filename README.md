@@ -17,8 +17,9 @@ Dawn's client has two channels to its backend, both on `api.dawn.gg`:
 
 Neither can be pointed elsewhere from inside Dawn, but both look the host up through the JDK and trust the JDK's default
 CAs. So the test game runs with **`replay-agent`**, a Java agent that:
-- resolves the hosts in `prometheus.replay.hosts` to `prometheus.replay.address` (127.0.0.1) through a JDK resolver
-  (`InetAddressResolverProvider`, Java 18+), and every other name as usual;
+- resolves the hosts in `prometheus.replay.hosts` to `prometheus.replay.address` (127.0.0.1), and every other name as
+  usual: through a JDK resolver (`InetAddressResolverProvider`) from Java 18, and before that by putting its own name
+  service in front of the JDK's (`NameServices`), so every Java Dawn's targets run on works, 8 included;
 - adds the CA in `prometheus.replay.ca` to the JDK's trusted CAs (`javax.net.ssl.trustStore`).
 
 Dawn still checks the certificate against `api.dawn.gg`. **`dawn-replay`** listens on `127.0.0.1:443` with a
@@ -101,6 +102,9 @@ subscription.
 - **Login:** answered with an unsigned test JWT for the recording's user. `--token FILE` writes one for
   `DAWN_ACCESS_TOKEN`.
 - **Websocket:** the recorded welcome, the recorded answer to each subscription, and a ping each heartbeat.
+- **Manifests:** Dawn Loader asks for its version's manifest before loading Dawn, and the recording has only its own
+  version's. `--manifests DIR` answers the others from `DIR/<minecraft>-<loader>/manifest.json`, Dawn's public
+  manifests, which the patch's CI downloads for every version it runs.
 - **Anything else:** a 404, listed in `--unanswered FILE`.
 
 To run a game against it as the patch's CI will (an offline account, no real one involved):
@@ -110,6 +114,6 @@ VERITY_CLI=/path/to/verity-cli-all.jar scripts/replay.sh published.jsonl
 
 ## Limits
 
-- **Java 21 targets only:** the resolver needs Java 18+, so 1.20.1 (Java 17) can't be replayed unless Verity runs it on
-  a newer Java.
+- **The JDK's name services:** before Java 18 the agent replaces a private field of `InetAddress`. It's checked on 8,
+  17 and the build's Java (`AgentJvmTest`); a JDK that lays it out differently fails the agent at start.
 - **Port 443:** Dawn's websocket only connects to 443, so the port must be free on 127.0.0.1.

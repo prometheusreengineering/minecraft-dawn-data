@@ -20,7 +20,8 @@ first; minecraft-essential-data is the model this follows.
   When it lacks an answer, record one rather than hard-coding a body.
 - **Redirecting Dawn:** don't target Dawn's classes. Its client is obfuscated anew in every build and Dawn Loader
   downloads the newest at startup. The redirect is name resolution plus trust (`replay-agent`), which depends only on
-  the host name and port 443.
+  the host name and port 443. The agent is Java 8 (Dawn's oldest builds run on it) but `ReplayResolverProvider`
+  (Java 18): keep Java 9+ API out of the rest, and run `AgentJvmTest` with `REPLAY_JVMS` listing a Java 8 and 17 home.
 - **What was read from Dawn's client** (verify again when Dawn changes):
   - The websocket is Netty to `api.dawn.gg:443`. Its SslContext has a null TrustManagerFactory (the JDK default), the
     endpoint identification is HTTPS, and it sends `Authorization: Bearer <token>`.
@@ -40,4 +41,4 @@ first; minecraft-essential-data is the model this follows.
   (`"/c/Program Files/JetBrains/IntelliJ IDEA 2025.3/plugins/maven-plugin/lib/maven3/bin/mvn.cmd"`) with a Java 21+
   `JAVA_HOME`. Windows' curl can't test the recorder with `--cacert` alone (Schannel wants revocation info the test CA
   doesn't have): add `--ssl-no-revoke`.
-- **Code style:** Java 21; match the surrounding code; sparse comments that explain why. Conventional Commits.
+- **Code style:** Java 21 (replay-agent: Java 8); match the surrounding code; sparse comments that explain why. Conventional Commits.

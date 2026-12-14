@@ -1,0 +1,8 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Problems with the Prometheus patch
+    url: https://github.com/prometheusreengineering/minecraft-dawn/issues/new/choose
+    about: Bugs and feature requests for the patch itself go to minecraft-dawn.
+  - name: Help and questions
+    url: https://discord.gg/BFDWmPfmXg
+    about: Installing, setting up or using Prometheus. Ask on Discord.

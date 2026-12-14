@@ -1,7 +1,9 @@
 # CLAUDE.md
 
-Recorder, publishing filter and replay for the Prometheus Dawn patch (`prometheusreengineering/minecraft-dawn`). Read `README.md`
-first; minecraft-essential-data is the model this follows.
+Recorder, publishing filter and replay for the Prometheus Dawn patch (`prometheusreengineering/minecraft-dawn`). Read
+`README.md` (what's published and how) and `CONTRIBUTING.md` (how Dawn is redirected, recorded, filtered and replayed)
+first. minecraft-essential-data is the model this follows: the README, CONTRIBUTING, issue forms, PR template, licence
+(AGPL-3.0-or-later) and workflows have the same layout there, so change both together.
 
 - **The account never meets unmerged code.** `record.yml` runs on main only, in the `verity-account` environment
   (deployment branches: main), with no `pull_request` trigger. The token reaches only its Verity step. `build.yml` is the only thing that runs a pull request's code: no

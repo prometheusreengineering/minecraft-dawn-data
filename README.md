@@ -1,119 +1,84 @@
 # minecraft-dawn-data
 
-Test data for [Prometheus' Dawn patch](https://github.com/prometheusreengineering/minecraft-dawn). The patch's CI checks
-the signed-in wardrobe (owned, equipped, pinned cosmetics) by replaying a session that was recorded here with the test
-account, so its pull requests need no account or secret. It is not a service for players.
+Test data for [Prometheus' Dawn patch](https://github.com/prometheusreengineering/minecraft-dawn), kept up to date by a
+job that runs several times a day.
 
-**Status:** recording, the publishing filter and replay work locally and in tests, and a real game has been recorded
-and replayed. The record workflow publishes the snapshot branch once its `verity-account` environment exists. The Dawn
-patch's replay job comes next.
+[![Record](https://img.shields.io/github/actions/workflow/status/prometheusreengineering/minecraft-dawn-data/record.yml?branch=main&style=for-the-badge&label=Record)](https://github.com/prometheusreengineering/minecraft-dawn-data/actions/workflows/record.yml)
+[![Build](https://img.shields.io/github/actions/workflow/status/prometheusreengineering/minecraft-dawn-data/build.yml?branch=main&style=for-the-badge&label=Build)](https://github.com/prometheusreengineering/minecraft-dawn-data/actions/workflows/build.yml)
+[![Discord](https://img.shields.io/discord/1197794960985043034?style=for-the-badge&label=Discord&color=rgb(88%2C%20101%2C%20242)%20)](https://discord.gg/BFDWmPfmXg)
 
-## How Dawn is redirected
+- **The `snapshot` branch**: a test fixture for the patch's CI. It holds:
+  - `published.jsonl`: one recorded Dawn session with the test account, cut down to the wardrobe and stripped of the
+    account's data;
+  - `dawn-replay.jar`, which serves the recording as `api.dawn.gg` on loopback;
+  - `replay-agent.jar`, a Java agent that sends the game's `api.dawn.gg` there and trusts the replay's certificate;
+  - `manifest.json`: when it was recorded, the Dawn Loader build, the run.
 
-Dawn's client has two channels to its backend, both on `api.dawn.gg`:
-- REST, at `DAWN_API_URL`, which the patch already points at its proxy, whose own upstream is `api.dawn.gg`.
-- A websocket, `wss://api.dawn.gg/v2/ws`. Its URL is fixed in a renamed class that changes with every Dawn build, and
-  it connects with Netty to port 443.
+  The patch's CI replays it to every Minecraft version and loader Dawn ships, on Linux and Windows, so its games run
+  signed in to Dawn without an account or a secret. It is not a service for players.
 
-Neither can be pointed elsewhere from inside Dawn, but both look the host up through the JDK and trust the JDK's default
-CAs. So the test game runs with **`replay-agent`**, a Java agent that:
-- resolves the hosts in `prometheus.replay.hosts` to `prometheus.replay.address` (127.0.0.1), and every other name as
-  usual: through a JDK resolver (`InetAddressResolverProvider`) from Java 18, and before that by putting its own name
-  service in front of the JDK's (`NameServices`), so every Java Dawn's targets run on works, 8 included;
-- adds the CA in `prometheus.replay.ca` to the JDK's trusted CAs (`javax.net.ssl.trustStore`).
+## How it works
 
-Dawn still checks the certificate against `api.dawn.gg`. **`dawn-replay`** listens on `127.0.0.1:443` with a
-certificate for that name, issued by a CA it makes for the run. The CA's key never leaves the process's memory and the
-CA expires in two days, so nothing but that one game trusts it.
+`record.yml` runs every 6 hours, on main only (GitHub runs it less often):
 
-Dawn's client does no pinning, no signature checks and no MACs. It only reads the `sub` of its access token, without
-checking the signature. `DAWN_ACCESS_TOKEN` (a system property or env var) skips the Minecraft-session login, so a
-replayed game needs no credentials at all.
+1. Build `dawn-replay` and `replay-agent`, and run their unit tests.
+2. Start the recorder (`dawn-replay record`) on `127.0.0.1:443`. It passes everything through to the real `api.dawn.gg`
+   and records it, without headers, login calls or tokens.
+3. Start one game with [Verity](https://github.com/prometheusreengineering/verity): Fabric 1.21.11, plain Dawn (Dawn
+   Loader standalone, no Prometheus patch) and `replay-agent`, signed in with the test account.
+4. Once Dawn has its loadout, the recorder equips a cosmetic and puts the loadout back, since nobody uses the wardrobe
+   in CI.
+5. `dawn-replay sanitize` cuts the recording down to what can be published, and refuses one that still holds the
+   account's data or that the replay couldn't use.
+6. The recording, `dawn-replay.jar`, `replay-agent.jar` and `manifest.json` replace the single commit on `snapshot`.
 
-## Recording
+If two runs in a row fail, the Alert job opens a "Recording is failing" issue (one at a time; a single failure is
+usually a blip, like Maven Central rate-limiting the runner); the next successful run closes it. The issue lists the
+usual causes.
 
-`dawn-replay record` passes everything through to the real `api.dawn.gg`, through real DNS with real certificate
-checks, and writes each call and websocket message to `recording.jsonl` (format: `RecordingWriter`):
-- Headers are never recorded: that's where the bearer token goes.
-- Login calls (`auth/`, `minecraft/server-id`, `minecraft/has-joined`) keep only their path and status.
-- Token-named fields and parameters, and JWT-shaped strings, are redacted everywhere else.
+**What the recording keeps:** what a replayed wardrobe needs: the profile, the catalog and Dawn Loader's manifest (the
+same for every account), the owned and equipped cosmetics, the loadout change, and the websocket's welcome and wardrobe
+events.
 
-A raw recording still holds the account's session (profile, owned cosmetics, friends), so it is never committed or
-published as is: see [Publishing](#publishing).
+**What it drops or replaces:**
+- Headers, login calls and tokens are never recorded.
+- The account's id and names become a test user's (`PrometheusTest`).
+- Friends, trades, bans and the websocket's other channels are emptied or dropped.
+- Every other value is blanked, unless it's a number, an enum constant, a cosmetic id, a loadout slot or a channel.
 
-To record locally, build with `mvn package`, then run:
-```
-VERITY_CLI=/path/to/verity-cli-all.jar scripts/record.sh
-```
-It downloads Dawn Loader standalone, starts the recorder (`scripts/start-recorder.sh`) and runs `verity-record.json`
-(plain Dawn on 1.21.11 with the account Verity has). On Linux, port 443 needs
-`sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443`.
+[CONTRIBUTING.md](CONTRIBUTING.md) explains how Dawn is redirected and what each part does.
 
-With `RECORD_EXERCISE=SECONDS`, the recorder changes the loadout itself (`Exercise`), so a recording nobody uses the
-wardrobe in still holds the equip flow:
-1. It waits until Dawn has fetched its loadout and subscribed to `cosmetics.loadout`, then that many seconds more.
-2. It equips an owned cosmetic, or unequips everything when the account owns nothing else, with the headers Dawn sent.
-3. The backend pushes `cosmetics.loadout.changed` and Dawn fetches the loadout again.
-4. It puts the loadout back as it was.
+## The token
 
-`RECORD_SMOKE_SEC` sets how long the game stays open.
+`VERITY_MSA_REFRESH_TOKEN` (from `verity account ci-token <name>`) lives only in the `verity-account` environment,
+which is limited to deployment branch `main`, so the only code that runs next to the token is code merged to main:
+- `build.yml` runs a pull request's code, with no secrets and no game.
+- `record.yml` has no `pull_request` trigger, and the token reaches only its Verity step.
 
-### The record workflow
+Verity never passes the refresh token itself to the game. The raw recording and the recorder's log never leave the
+runner.
 
-`.github/workflows/record.yml` runs every 6 hours, by hand, and on pushes to main:
-- It records one headless session with the test account, with `RECORD_EXERCISE=20`.
-- It sanitizes the recording.
-- It force-pushes one commit to the `snapshot` branch: `published.jsonl`, `dawn-replay.jar`, `replay-agent.jar` and
-  `manifest.json` (when, from which commit and run, the format version, Dawn Loader standalone's SHA-256 and the
-  targets).
-- A second failure in a row opens an issue, and the next success closes it.
+## Locally
 
-It needs the `verity-account` environment, with deployment branches limited to main and the test account's
-`VERITY_MSA_REFRESH_TOKEN` (`verity account ci-token <name>`). The test account must own a Dawn cosmetic, or wear one.
-The raw recording and the recorder's log never leave the runner. The Verity report it uploads holds the game's logs, as
-essential-data's does.
-
-## Publishing
-
-`dawn-replay sanitize --in recording.jsonl --out published.jsonl` cuts a recording down to an allowlist (`Sanitizer`):
-- Only the endpoints a replayed wardrobe needs are kept. The catalog and the loader's manifest are the same for every
-  account and are kept as they are.
-- Every other body keeps its shape but not its values:
-  - The account's id and names become a test user's (`00000000-0000-4000-8000-00000000da00`, `PrometheusTest`).
-  - Friends, trades and bans are emptied.
-  - Times become one fixed time, and pagination cursors become `page-N`.
-  - Any other string is blanked, unless it's an enum constant, a number, a cosmetic id, a loadout slot or a websocket
-    channel.
-- Of the websocket, the protocol and the wardrobe's own events are kept; pushes on other channels (messages, friends,
-  trades) are dropped.
-- Login calls are dropped.
-
-It then checks its own output and refuses to write a file that still holds the account's id, a name or a token outside
-the public bodies. It also refuses one the replay couldn't use (`Replayable`): one without the profile, the catalog,
-the owned and equipped cosmetics, a loadout change with its push, or the websocket's welcome and loadout
-subscription.
-
-## Replaying
-
-`dawn-replay serve --recording published.jsonl` is `api.dawn.gg` again, from the recording (`ReplayBackend`):
-- **REST:** answered with what was recorded for the same method and path, with its query or else without.
-- **Equipped loadout:** kept as state. A `PUT cosmetics/equipped` replaces the slots and bumps the revision, and every
-  websocket subscribed to `cosmetics.loadout` gets `cosmetics.loadout.changed`, as from the real backend.
-- **Login:** answered with an unsigned test JWT for the recording's user. `--token FILE` writes one for
-  `DAWN_ACCESS_TOKEN`.
-- **Websocket:** the recorded welcome, the recorded answer to each subscription, and a ping each heartbeat.
-- **Manifests:** Dawn Loader asks for its version's manifest before loading Dawn, and the recording has only its own
-  version's. `--manifests DIR` answers the others from `DIR/<minecraft>-<loader>/manifest.json`, Dawn's public
-  manifests, which the patch's CI downloads for every version it runs.
-- **Anything else:** a 404, listed in `--unanswered FILE`.
-
-To run a game against it as the patch's CI will (an offline account, no real one involved):
-```
-VERITY_CLI=/path/to/verity-cli-all.jar scripts/replay.sh published.jsonl
+```bash
+mvn -B package
+java -jar verity-cli.jar account login                   # once, with the account to record with
+VERITY_CLI=/path/to/verity-cli.jar scripts/record.sh     # records recording.jsonl
+java -jar dawn-replay/target/dawn-replay.jar sanitize --in recording.jsonl --out published.jsonl
+VERITY_CLI=/path/to/verity-cli.jar scripts/replay.sh published.jsonl   # one game against it, no account
 ```
 
-## Limits
+On Linux, port 443 needs `sudo sysctl -w net.ipv4.ip_unprivileged_port_start=443`. A raw `recording.jsonl` holds the
+account's session: never commit or share it.
 
-- **The JDK's name services:** before Java 18 the agent replaces a private field of `InetAddress`. It's checked on 8,
-  17 and the build's Java (`AgentJvmTest`); a JDK that lays it out differently fails the agent at start.
-- **Port 443:** Dawn's websocket only connects to 443, so the port must be free on 127.0.0.1.
+## Disclaimer
+
+This project is intended for educational purposes only. We are not responsible for any damage caused by this project.
+
+Prometheus is not affiliated with or endorsed by Dawn, Feather or their developers. Dawn and its cosmetics belong to
+their owners. Using Prometheus may go against Dawn's terms of service: you use it at your own risk, including to your
+Dawn account.
+
+## License
+
+AGPL-3.0-or-later © Prometheus Reengineering

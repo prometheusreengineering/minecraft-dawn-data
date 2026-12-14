@@ -1,0 +1,51 @@
+name: Bug report
+description: Recording, the publishing filter or the replay doesn't work.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting! This repository only records the test session and replays it to the Dawn patch's CI.
+        Problems with the patch in your game go to
+        [minecraft-dawn](https://github.com/prometheusreengineering/minecraft-dawn/issues/new/choose). Never attach a
+        raw `recording.jsonl`: it holds your account's session.
+  - type: dropdown
+    id: part
+    attributes:
+      label: Part
+      options: [Recording (dawn-replay record), Publishing (dawn-replay sanitize), Replay (dawn-replay serve), replay-agent, The record workflow]
+    validations:
+      required: true
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened?
+      description: What you ran, what you expected, and what happened instead.
+    validations:
+      required: true
+  - type: input
+    id: run
+    attributes:
+      label: Workflow run
+      description: A link to the failing run, if it happened in CI.
+  - type: input
+    id: java
+    attributes:
+      label: Java version
+      description: For replay-agent problems, the Java the game ran on.
+      placeholder: "21"
+  - type: textarea
+    id: log
+    attributes:
+      label: Log
+      description: The command's output, the game's `logs/latest.log`, or the unanswered requests (`unanswered.txt`).
+      render: text
+  - type: checkboxes
+    id: checks
+    attributes:
+      label: Checks
+      options:
+        - label: I searched the existing issues.
+          required: true
+        - label: Nothing I attached holds an account's data or tokens.
+          required: true

@@ -16,7 +16,17 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths-ignore: ["**.md", LICENSE]
+    # The patches' list (minecraft-essential's verity.yml): nothing the build or the recording reads.
+    paths-ignore:
+      - "**.md"
+      - LICENSE
+      - "**/.gitignore"
+      - .github/ISSUE_TEMPLATE/**
+      - .idea/**
+      - .run/**
+      - flake.nix
+      - flake.lock
+      - .envrc
 
 permissions:
   contents: read
@@ -75,7 +85,8 @@ jobs:
       # recording has no session. Say why instead.
       - name: Check that Dawn loaded
         run: |
-          failed="$(cat record-report/targets/*/output.log 2>/dev/null             | grep -oE "Failed to download lib [^]<]+|Unable to download assets" | sort -u || true)"
+          failed="$(cat record-report/targets/*/output.log 2>/dev/null \
+            | grep -oE "Failed to download lib [^]<]+|Unable to download assets" | sort -u || true)"
           if [ -n "$failed" ]; then
             echo "::error::Dawn's loader couldn't download what it needs, so Dawn never loaded. Usually a transient rate limit (HTTP 429 from Maven Central); the next run records again."
             echo "$failed"
@@ -148,7 +159,7 @@ jobs:
             echo "First failure in a row (the previous run: ${previous:-none}), so no issue yet."
             exit 0
           fi
-          gh issue create --title "$TITLE" --body "$(cat <<BODY
+          gh issue create --title "$TITLE" --label bug --body "$(cat <<BODY
           The record workflow failed twice in a row, most recently: $RUN_URL
 
           Until it records again, the Dawn patch's CI replays an older snapshot. This issue closes itself after the

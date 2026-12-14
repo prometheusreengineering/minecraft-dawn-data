@@ -1,25 +1,59 @@
 name: Build
 
 # Builds and unit-tests replay-agent and dawn-replay, on pull requests and pushes to main. No secrets, no environment
-# and no game, so pull requests (forks too) need no approval. Recording (with the account) will only ever run from main.
+# and no game, so pull requests (forks too) need no approval. Recording (with the account) only runs from main, in
+# record.yml. The same layout as minecraft-essential-data's build.yml.
 on:
-  pull_request:
-    paths-ignore: ["**.md", LICENSE]
   push:
     branches: [main]
-    paths-ignore: ["**.md", LICENSE]
+    # The patches' list (minecraft-essential's verity.yml).
+    paths-ignore: &unaffected
+      # Nothing the build or the game run reads: docs, git and GitHub settings, and local development setup (IntelliJ,
+      # Nix, direnv). Not .gitattributes, which changes the checkout's line endings.
+      - "**.md"
+      - LICENSE
+      - "**/.gitignore"
+      - .github/ISSUE_TEMPLATE/**
+      - .idea/**
+      - .run/**
+      - flake.nix
+      - flake.lock
+      - .envrc
+  pull_request:
+    paths-ignore: *unaffected
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# A new push to a pull request cancels its run in progress: only the newest head's result counts.
 concurrency:
   group: build-${{ github.event.pull_request.number || github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # A merge to main usually holds exactly the code its pull request's run just tested: then this run skips, and every
+  # job after it with it. It runs whenever the code differs (main moved on since), and always on pull requests and
+  # manual runs. The same job is in the patches, the loader, minecraft-lib and jsonproxy.
+  duplicates:
+    name: Skip a tested merge
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+    outputs:
+      skip: ${{ steps.check.outputs.should_skip }}
+    steps:
+      - id: check
+        uses: fkirc/skip-duplicate-actions@b974a9395958c231af965b70070979a577efa578 # v5.3.2
+        with:
+          skip_after_successful_duplicate: "true"
+          concurrent_skipping: never
+          do_not_skip: '["pull_request", "workflow_dispatch", "schedule", "release"]'
+
   build:
     name: Build (${{ matrix.os }})
+    needs: duplicates
+    if: ${{ needs.duplicates.outputs.skip != 'true' }}
     strategy:
       fail-fast: false
       matrix:

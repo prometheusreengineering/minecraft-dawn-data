@@ -12,6 +12,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Base64;
 import java.util.List;
+import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.Map;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -138,10 +139,13 @@ class ServeServerTest {
         assertEquals("bunnyEars", hat(before));
         assertEquals("3", before.get("loadoutRevision").getAsString());
 
+        List<String> changes = new CopyOnWriteArrayList<>();
+        backend.onChange(changes::add);
         DawnLikeClient.Response put = client.request("PUT", "/v2/cosmetics/equipped",
                 "{\"slots\":{\"COSMETIC_TYPE_HAT\":{\"value\":\"wizardHat\"}}}", AUTHORIZED);
         assertEquals(200, put.status());
         assertEquals("wizardHat", hat(json(put).getAsJsonObject("equipped")));
+        assertEquals(List.of("PUT /v2/cosmetics/equipped"), changes);
 
         JsonObject event = JsonParser.parseString(ws.next()).getAsJsonObject();
         assertEquals("cosmetics.loadout.changed", event.get("event_type").getAsString());

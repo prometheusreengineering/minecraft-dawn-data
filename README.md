@@ -7,6 +7,8 @@ job that runs several times a day.
 [![Build](https://img.shields.io/github/actions/workflow/status/prometheusreengineering/minecraft-dawn-data/build.yml?branch=main&style=for-the-badge&label=Build)](https://github.com/prometheusreengineering/minecraft-dawn-data/actions/workflows/build.yml)
 [![Discord](https://img.shields.io/discord/1197794960985043034?style=for-the-badge&label=Discord&color=rgb(88%2C%20101%2C%20242)%20)](https://discord.gg/BFDWmPfmXg)
 
+- **[`cosmetics.json`](cosmetics.json)**: every cosmetic Dawn's catalog has ever listed, by id, as Dawn describes it.
+  Each recording adds the new ones; one Dawn stops listing stays, so the patch can still offer it.
 - **The `snapshot` branch**: a test fixture for the patch's CI. It holds:
   - `published.jsonl`: one recorded Dawn session with the test account, cut down to the wardrobe and stripped of the
     account's data;
@@ -31,6 +33,7 @@ job that runs several times a day.
 5. `dawn-replay sanitize` cuts the recording down to what can be published, and refuses one that still holds the
    account's data or that the replay couldn't use.
 6. The recording, `dawn-replay.jar`, `replay-agent.jar` and `manifest.json` replace the single commit on `snapshot`.
+7. New and changed catalog entries go into `cosmetics.json` on main.
 
 If two runs in a row fail, the Alert job opens a "Recording is failing" issue (one at a time; a single failure is
 usually a blip, like Maven Central rate-limiting the runner); the next successful run closes it. The issue lists the

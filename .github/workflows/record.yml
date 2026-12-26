@@ -42,7 +42,7 @@ jobs:
     runs-on: ubuntu-latest
     environment: verity-account
     timeout-minutes: 40
-    # Pushes the snapshot branch.
+    # Pushes the snapshot branch, and new cosmetics to main.
     permissions:
       contents: write
     steps:
@@ -53,8 +53,9 @@ jobs:
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
-          java-version: "21"
+          java-version: "25"
           cache: maven
+      - uses: prometheusreengineering/.github/ci@v1
       - name: Build and unit test
         run: mvn -B package
       - name: Start the recorder
@@ -68,7 +69,7 @@ jobs:
           sudo sysctl -q -w net.ipv4.ip_unprivileged_port_start=443
           scripts/start-recorder.sh
       - name: Record
-        uses: prometheusreengineering/verity@v1
+        uses: prometheusreengineering/verity@v2
         env:
           VERITY_MSA_REFRESH_TOKEN: ${{ secrets.VERITY_MSA_REFRESH_TOKEN }}
         with:
@@ -108,14 +109,14 @@ jobs:
             '{recordedAt: $at, version: $version, dawnStandaloneSha256: $dawn, targets: $targets, run: $run,
               dataCommit: $commit}' > "$dir/manifest.json"
           cat "$dir/manifest.json"
-          cd "$dir"
-          git init -q -b snapshot
-          git add .
-          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' \
-            commit -q -m "snapshot of $(jq -r .recordedAt manifest.json)"
-          # One commit, replaced each time: readers see the old files or the new ones, never a gap, and no history
-          # piles up.
-          git push -q -f "https://x-access-token:${GH_TOKEN}@github.com/${GITHUB_REPOSITORY}.git" snapshot
+          python3 -I "$PROMETHEUS_CI/recording.py" publish "$dir"
+      # Dawn's catalog as it is now, added to every cosmetic it has ever listed: the patch gets them from here.
+      - name: Remember the catalog
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          python3 -I scripts/catalog.py published.jsonl catalog.json
+          python3 -I "$PROMETHEUS_CI/recording.py" remember catalog.json cosmetics.json
 
   # A failed recording is otherwise easy to miss: the patch's CI keeps replaying the last good snapshot. So a second
   # failure in a row opens an issue (one at a time), and the next success closes it. Runs without the account's
@@ -126,53 +127,16 @@ jobs:
     if: ${{ always() && (needs.record.result == 'failure' || needs.record.result == 'success') }}
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       issues: write
       actions: read # the previous run's result
-    env:
-      GH_TOKEN: ${{ github.token }}
-      GH_REPO: ${{ github.repository }}
-      RUN_ID: ${{ github.run_id }}
-      TITLE: Recording is failing
-      RESULT: ${{ needs.record.result }}
-      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - uses: prometheusreengineering/.github/ci@v1
       - name: Open or close the issue
-        run: |
-          open="$(gh issue list --state open --search "\"$TITLE\" in:title" --json number,title \
-            --jq ".[] | select(.title == \"$TITLE\") | .number" | head -1)"
-          if [ "$RESULT" = success ]; then
-            if [ -n "$open" ]; then
-              gh issue close "$open" --comment "Recording works again: $RUN_URL"
-            fi
-            exit 0
-          fi
-          if [ -n "$open" ]; then
-            echo "Issue #$open is already open."
-            exit 0
-          fi
-          # One failure is usually a blip. A dead token or a broken recorder fails every run, so only open an issue
-          # when the previous finished run failed too.
-          previous="$(gh run list --workflow record.yml --branch main --status completed --limit 20 \
-            --json databaseId,conclusion \
-            --jq "[.[] | select(.databaseId != $RUN_ID and (.conclusion == \"success\" or .conclusion == \"failure\"))][0].conclusion // \"\"")"
-          if [ "$previous" != failure ]; then
-            echo "First failure in a row (the previous run: ${previous:-none}), so no issue yet."
-            exit 0
-          fi
-          gh issue create --title "$TITLE" --label bug --body "$(cat <<BODY
-          The record workflow failed twice in a row, most recently: $RUN_URL
-
-          Until it records again, the Dawn patch's CI replays an older snapshot. This issue closes itself after the
-          next successful run.
-
-          - **Sign-in failing** (Microsoft or Xbox Live refusing the refresh token): the test account's token expired
-            or was revoked. Make a new one with \`verity account ci-token <name>\` and replace the
-            \`VERITY_MSA_REFRESH_TOKEN\` secret in the \`verity-account\` environment.
-          - **Sanitize refusing the recording** ("can't be replayed", or "extend Sanitizer"): Dawn changed what it
-            asks for or sends. Record locally with \`scripts/record.sh\` and compare.
-          - **No loadout change** in the "Stop the recorder" step: the test account needs a Dawn cosmetic it owns.
-          - **Dawn never loaded** (the "Check that Dawn loaded" step failed): Dawn's loader couldn't download its
-            libraries, usually because Maven Central rate-limited the runner (HTTP 429). Twice in a row is unusual:
-            check whether the listed URLs still exist.
-          BODY
-          )"
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ needs.record.result }}
+        run: python3 -I "$PROMETHEUS_CI/recording.py" alert --result "$RESULT" --body .github/recording-failed.md

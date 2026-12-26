@@ -40,7 +40,7 @@ first. minecraft-essential-data is the model this follows: the README, CONTRIBUT
   rather than testing against a real recording. `AgentEndToEndTest` starts a JVM with the packaged agent, so it runs only in a full `mvn package` (skipped
   in an IDE). `DawnLikeClient` copies Dawn's connect code; keep it in step with Dawn's.
 - **Building locally:** Maven isn't on PATH on the maintainer's machine; use IntelliJ's
-  (`"/c/Program Files/JetBrains/IntelliJ IDEA 2025.3/plugins/maven-plugin/lib/maven3/bin/mvn.cmd"`) with a Java 21+
+  (`"/c/Program Files/JetBrains/IntelliJ IDEA 2025.3/plugins/maven-plugin/lib/maven3/bin/mvn.cmd"`) with a Java 25
   `JAVA_HOME`. Windows' curl can't test the recorder with `--cacert` alone (Schannel wants revocation info the test CA
   doesn't have): add `--ssl-no-revoke`.
-- **Code style:** Java 21 (replay-agent: Java 8); match the surrounding code; sparse comments that explain why. Conventional Commits.
+- **Code style:** Java 25 (replay-agent: Java 8); match the surrounding code; sparse comments that explain why. Conventional Commits.

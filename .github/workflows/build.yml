@@ -47,14 +47,16 @@ jobs:
         uses: prometheusreengineering/.github/skip-duplicates@v1
 
   build:
-    name: Build (${{ matrix.os }})
+    name: Build (${{ matrix.name }})
     needs: duplicates
     if: ${{ needs.duplicates.outputs.skip != 'true' }}
     strategy:
       fail-fast: false
       matrix:
         # The agent's end-to-end test runs a JVM against loopback on both, as the game will.
-        os: [ubuntu-latest, windows-latest]
+        include:
+          - { name: linux, os: ubuntu-latest }
+          - { name: windows, os: windows-latest }
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
@@ -76,3 +78,22 @@ jobs:
           sep=:; [ "$RUNNER_OS" = Windows ] && sep=';'
           export REPLAY_JVMS="${JAVA_HOME_8_X64}${sep}${JAVA_HOME_17_X64}"
           mvn -B package
+      - uses: actions/upload-artifact@v7
+        if: always()
+        with:
+          name: unit-${{ matrix.name }}
+          path: "*/target/surefire-reports/TEST-*.xml"
+          if-no-files-found: warn
+
+  # What pr-report.yml needs to publish the Tests check for this run: the event that started it.
+  event:
+    name: Event file
+    needs: duplicates
+    if: ${{ needs.duplicates.outputs.skip != 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Event File
+          path: ${{ github.event_path }}
+          retention-days: 7

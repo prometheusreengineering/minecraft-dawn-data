@@ -55,7 +55,7 @@ jobs:
           distribution: temurin
           java-version: "25"
           cache: maven
-      - uses: prometheusreengineering/.github/ci@feat/recordings
+      - uses: prometheusreengineering/.github/ci@v1
       - name: Build and unit test
         run: mvn -B package
       - name: Start the recorder
@@ -134,7 +134,7 @@ jobs:
       - uses: actions/checkout@v7
         with:
           persist-credentials: false
-      - uses: prometheusreengineering/.github/ci@feat/recordings
+      - uses: prometheusreengineering/.github/ci@v1
       - name: Open or close the issue
         env:
           GH_TOKEN: ${{ github.token }}

@@ -83,6 +83,7 @@ final class ReplayBackend {
     private final List<Session> sessions = new CopyOnWriteArrayList<>();
     private final Set<String> unanswered = new LinkedHashSet<>();
     private final List<Consumer<String>> unansweredListeners = new CopyOnWriteArrayList<>();
+    private final List<Consumer<String>> changes = new CopyOnWriteArrayList<>();
     private final SecureRandom random = new SecureRandom();
     private final Path manifests;
 
@@ -158,6 +159,11 @@ final class ReplayBackend {
         return Tokens.jwt(userId, TOKEN_LIFETIME);
     }
 
+    /** Told of each request that changes the account: with the patch, none may get here. */
+    void onChange(Consumer<String> listener) {
+        changes.add(listener);
+    }
+
     // REST
 
     Reply http(String method, String path, byte[] request) {
@@ -192,6 +198,7 @@ final class ReplayBackend {
                 return Reply.json(200, wrapEquipped());
             }
             if (method.equals("PUT")) {
+                changes.forEach(listener -> listener.accept(method + " " + bare));
                 return equip(request);
             }
         }

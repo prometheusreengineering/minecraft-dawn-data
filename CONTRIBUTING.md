@@ -12,7 +12,7 @@ Please use [Conventional Commits](https://www.conventionalcommits.org/en/v1.0.0/
 
 ### Building and testing
 
-`mvn -B package` (Java 21) builds and tests both modules:
+`mvn -B package` (Java 25) builds and tests both modules:
 - `dawn-replay`: the recorder, the publishing filter and the replay, in one jar.
 - `replay-agent`: the Java agent the game runs with. It's Java 8, since Dawn's oldest builds run on it, except
   `ReplayResolverProvider` (Java 18).
@@ -90,7 +90,12 @@ wardrobe in still holds the equip flow:
 - It force-pushes one commit to the `snapshot` branch: `published.jsonl`, `dawn-replay.jar`, `replay-agent.jar` and
   `manifest.json` (when, from which commit and run, the format version, Dawn Loader standalone's SHA-256 and the
   targets).
+- It adds the catalog's new and changed entries to `cosmetics.json` (`scripts/catalog.py` takes them out of the published
+  recording).
 - A second failure in a row opens an issue, and the next success closes it.
+
+Publishing the snapshot, the cosmetics list and the issue are `recording.py`, in
+[prometheusreengineering/.github](https://github.com/prometheusreengineering/.github), as in every data repository.
 
 It needs the `verity-account` environment, with deployment branches limited to main and the test account's
 `VERITY_MSA_REFRESH_TOKEN` (`verity account ci-token <name>`). The test account must own a Dawn cosmetic, or wear one.
@@ -130,6 +135,8 @@ subscription.
   version's. `--manifests DIR` answers the others from `DIR/<minecraft>-<loader>/manifest.json`, Dawn's public
   manifests, which the patch's CI downloads for every version it runs.
 - **Anything else:** a 404, listed in `--unanswered FILE`.
+- **Changes:** every `PUT cosmetics/equipped` is listed in `--changes FILE`. The patch answers those itself, so its CI
+  fails when one gets here.
 
 `scripts/replay.sh` runs one game against it as the patch's CI does: an offline account, no real one involved.
 

@@ -41,14 +41,10 @@ jobs:
     permissions:
       actions: read
     outputs:
-      skip: ${{ steps.check.outputs.should_skip }}
+      skip: ${{ steps.check.outputs.skip }}
     steps:
       - id: check
-        uses: fkirc/skip-duplicate-actions@b974a9395958c231af965b70070979a577efa578 # v5.3.2
-        with:
-          skip_after_successful_duplicate: "true"
-          concurrent_skipping: never
-          do_not_skip: '["pull_request", "workflow_dispatch", "schedule", "release"]'
+        uses: prometheusreengineering/.github/skip-duplicates@v1
 
   build:
     name: Build (${{ matrix.os }})
@@ -65,14 +61,14 @@ jobs:
         with:
           persist-credentials: false
       # 8 and 17 for replay-agent's AgentJvmTest, which runs the agent on every Java Dawn's targets use; the last one
-      # listed (21) builds.
+      # listed (25) builds.
       - uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: |
             8
             17
-            21
+            25
           cache: maven
       - name: Build and unit test
         shell: bash
